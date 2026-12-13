@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+.terraform.lock.hcl
+
+# Secrets & SSH Keys
+*.pem
+*.key
+.env
+ansible/inventory.ini
+
+# OS & Editors
+.DS_Store
+.vscode/
