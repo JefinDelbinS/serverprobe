@@ -1,0 +1,84 @@
+---
+- name: Configure ServerProbe node and install k3s
+  hosts: k3s_node
+  become: true
+
+  tasks:
+    - name: Update apt cache and install base packages
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+          - jq
+        state: present
+        update_cache: true
+
+    - name: Create 2 GB swap file
+      ansible.builtin.command: fallocate -l 2G /swapfile
+      args:
+        creates: /swapfile
+
+    - name: Set swap file permissions
+      ansible.builtin.file:
+        path: /swapfile
+        mode: "0600"
+
+    - name: Format swap file
+      ansible.builtin.command: mkswap /swapfile
+      when: ansible_facts['swaptotal_mb'] == 0
+
+    - name: Enable swap file
+      ansible.builtin.command: swapon /swapfile
+      when: ansible_facts['swaptotal_mb'] == 0
+
+    - name: Persist swap file in fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+        state: present
+
+    - name: Install k3s
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --tls-san {{ ansible_host }} --write-kubeconfig-mode 644" sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Wait for k3s service to be active
+      ansible.builtin.systemd:
+        name: k3s
+        state: started
+        enabled: true
+
+    - name: Wait for kubeconfig to exist
+      ansible.builtin.wait_for:
+        path: /etc/rancher/k3s/k3s.yaml
+        timeout: 60
+
+    - name: Ensure local .kube directory exists
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.kube"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch kubeconfig to local machine
+      ansible.builtin.fetch:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ lookup('env', 'HOME') }}/.kube/config"
+        flat: true
+
+    - name: Point local kubeconfig to EC2 public IP
+      ansible.builtin.replace:
+        path: "{{ lookup('env', 'HOME') }}/.kube/config"
+        regexp: "127\\.0\\.0\\.1"
+        replace: "{{ ansible_host }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Secure local kubeconfig permissions
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.kube/config"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
